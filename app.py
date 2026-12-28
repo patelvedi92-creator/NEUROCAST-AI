@@ -13,7 +13,7 @@ st.subheader("Predictive Human Behaviour Intelligence")
 
 st.markdown("---")
 
-data = pd.read_csv("results/activity_results.csv")
+data = pd.read_csv("activity_results.csv")
 
 activities = {
     1: "Walking",
