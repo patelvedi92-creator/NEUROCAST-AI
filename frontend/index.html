@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>NEUROCAST AI Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        body {
+            font-family: Arial;
+            background: #101827;
+            color: white;
+            text-align: center;
+            padding: 25px;
+        }
+
+        .box {
+            background: #1e293b;
+            padding: 25px;
+            border-radius: 15px;
+            max-width: 650px;
+            margin: 20px auto;
+        }
+
+        textarea {
+            width: 95%;
+            height: 110px;
+            padding: 10px;
+            box-sizing: border-box;
+        }
+
+        button {
+            padding: 12px 25px;
+            background: #22c55e;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            margin: 8px;
+        }
+
+        .clear {
+            background: #ef4444;
+            color: white;
+        }
+
+        li {
+            text-align: left;
+            margin: 12px;
+        }
+
+        #chartContainer {
+            max-width: 400px;
+            margin: auto;
+        }
+    </style>
+</head>
+
+<body>
+
+<h1>NEUROCAST AI</h1>
+<p>Predictive Human Activity Intelligence</p>
+
+<div class="box">
+    <h2>Activity Prediction</h2>
+
+    <textarea id="features"
+        placeholder="Enter 561 sensor features"></textarea>
+
+    <br><br>
+
+    <button onclick="predict()">Predict Activity</button>
+
+    <h2 id="result">Waiting for Prediction...</h2>
+</div>
+
+<div class="box">
+    <h2>Prediction History</h2>
+
+    <ul id="history"></ul>
+
+    <button class="clear" onclick="clearDisplay()">
+        Clear Display
+    </button>
+</div>
+
+<div class="box">
+    <h2>Activity Statistics</h2>
+
+    <div id="chartContainer">
+        <canvas id="activityChart"></canvas>
+    </div>
+
+    <div id="statistics"></div>
+</div>
+
+<script>
+
+let history = [];
+let chart = null;
+
+// Load History from Database
+async function loadHistory() {
+
+    try {
+
+        let response = await fetch(
+            "http://127.0.0.1:8000/history"
+        );
+
+        if (!response.ok) {
+            throw new Error("History loading failed");
+        }
+
+        let records = await response.json();
+
+        history = records.map(item => ({
+            activity: item.predicted_activity,
+            time: new Date(
+                item.prediction_time
+            ).toLocaleString()
+        }));
+
+        showHistory();
+
+        if (history.length > 0) {
+            showChart();
+        }
+
+    } catch (error) {
+
+        document.getElementById("result").innerText =
+            "History Error: " + error.message;
+
+    }
+}
+
+
+// Predict Activity
+async function predict() {
+
+    let input = document.getElementById("features").value.trim();
+
+    let values = input.split(/\s*,\s*|\s+/).map(Number);
+
+    if (
+        values.length !== 561 ||
+        values.some(x => !Number.isFinite(x))
+    ) {
+
+        document.getElementById("result").innerText =
+            "Please enter exactly 561 valid numbers.";
+
+        return;
+    }
+
+    document.getElementById("result").innerText =
+        "Predicting... Please wait";
+
+    try {
+
+        let response = await fetch(
+            "http://127.0.0.1:8000/predict",
+            {
+                method: "POST",
+
+                headers: {
+                    "Content-Type": "application/json"
+                },
+
+                body: JSON.stringify({
+                    features: values
+                })
+            }
+        );
+
+        let data = await response.json();
+
+        if (!response.ok || !data.predicted_activity) {
+            throw new Error(
+                data.error || "Prediction failed"
+            );
+        }
+
+        document.getElementById("result").innerText =
+            "Predicted Activity: " +
+            data.predicted_activity;
+
+        // Refresh History from Database
+        await loadHistory();
+
+    } catch (error) {
+
+        document.getElementById("result").innerText =
+            "Connection Error: " + error.message;
+
+    }
+}
+
+
+// Show History
+function showHistory() {
+
+    document.getElementById("history").innerHTML =
+        history.map(item =>
+            `<li><b>${item.activity}</b> - ${item.time}</li>`
+        ).join("");
+
+}
+
+
+// Show Pie Chart
+function showChart() {
+
+    let counts = {};
+
+    history.forEach(item => {
+
+        counts[item.activity] =
+            (counts[item.activity] || 0) + 1;
+
+    });
+
+    let labels = Object.keys(counts);
+
+    let values = Object.values(counts);
+
+    if (chart) {
+        chart.destroy();
+    }
+
+    chart = new Chart(
+        document.getElementById("activityChart"),
+        {
+            type: "pie",
+
+            data: {
+
+                labels: labels,
+
+                datasets: [{
+                    label: "Activity Count",
+                    data: values,
+
+                    backgroundColor: [
+                        "#22c55e",
+                        "#3b82f6",
+                        "#f59e0b",
+                        "#ef4444",
+                        "#a855f7",
+                        "#06b6d4"
+                    ],
+
+                    borderWidth: 2,
+                    borderColor: "#1e293b"
+                }]
+            },
+
+            options: {
+
+                responsive: true,
+
+                plugins: {
+
+                    legend: {
+                        labels: {
+                            color: "white"
+                        }
+                    }
+                }
+            }
+        }
+    );
+
+    document.getElementById("statistics").innerHTML =
+        labels.map((name, index) => `
+            <p>${name}: ${values[index]} prediction(s)</p>
+        `).join("");
+
+}
+
+
+// Clear Only Display
+function clearDisplay() {
+
+    document.getElementById("history").innerHTML = "";
+
+    document.getElementById("result").innerText =
+        "Waiting for Prediction...";
+
+    if (chart) {
+        chart.destroy();
+        chart = null;
+    }
+
+    document.getElementById("statistics").innerHTML = "";
+
+}
+
+
+// Load Database History when Page Opens
+window.addEventListener("load", loadHistory);
+
+</script>
+
+</body>
+</html>
