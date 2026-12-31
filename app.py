@@ -1,41 +1,171 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
+import sqlite3
+import hashlib
+import secrets
 from pathlib import Path
 
-# PAGE CONFIG
 st.set_page_config(
     page_title="NEUROCAST AI",
     page_icon="🧠",
     layout="wide"
 )
 
-# CUSTOM DESIGN
-st.markdown("""
-<style>
-.main {
-    background-color: #071426;
-}
-[data-testid="stMetric"] {
-    background: #10243d;
-    padding: 18px;
-    border-radius: 12px;
-    border: 1px solid #23466a;
-}
-h1, h2, h3 {
-    color: #38d9f8;
-}
-</style>
-""", unsafe_allow_html=True)
+# DATABASE
+conn = sqlite3.connect("users.db", check_same_thread=False)
+conn.execute("""
+CREATE TABLE IF NOT EXISTS users (
+    username TEXT PRIMARY KEY,
+    password TEXT NOT NULL,
+    salt TEXT NOT NULL
+)
+""")
+conn.commit()
 
-# LOAD DATA
+def hash_password(password, salt):
+    return hashlib.pbkdf2_hmac(
+        "sha256",
+        password.encode(),
+        salt.encode(),
+        200000
+    ).hex()
+
+def register(username, password):
+    username = username.strip()
+
+    if not username or not password:
+        return False, "Fill all fields."
+
+    if len(password) < 8:
+        return False, "Password must be at least 8 characters."
+
+    try:
+        salt = secrets.token_hex(16)
+        hashed = hash_password(password, salt)
+
+        conn.execute(
+            "INSERT INTO users VALUES (?, ?, ?)",
+            (username, hashed, salt)
+        )
+        conn.commit()
+        return True, "Account created successfully!"
+
+    except sqlite3.IntegrityError:
+        return False, "Username already exists."
+
+def login(username, password):
+    result = conn.execute(
+        "SELECT password, salt FROM users WHERE username=?",
+        (username.strip(),)
+    ).fetchone()
+
+    if result:
+        stored_hash, salt = result
+        entered_hash = hash_password(password, salt)
+
+        if secrets.compare_digest(stored_hash, entered_hash):
+            return True
+
+    return False
+
+# SESSION
+if "logged_in" not in st.session_state:
+    st.session_state.logged_in = False
+
+if "username" not in st.session_state:
+    st.session_state.username = ""
+
+# LOGIN PAGE
+if not st.session_state.logged_in:
+
+    st.title("🧠 NEUROCAST AI")
+    st.subheader("Predictive Human Behaviour Intelligence")
+
+    st.markdown("---")
+
+    tab1, tab2 = st.tabs(["Login", "Create Account"])
+
+    with tab1:
+        st.subheader("User Login")
+
+        username = st.text_input("Username", key="login_user")
+        password = st.text_input(
+            "Password",
+            type="password",
+            key="login_pass"
+        )
+
+        if st.button("Login", use_container_width=True):
+            if login(username, password):
+                st.session_state.logged_in = True
+                st.session_state.username = username.strip()
+                st.rerun()
+            else:
+                st.error("Invalid username or password.")
+
+    with tab2:
+        st.subheader("New User Registration")
+
+        new_user = st.text_input("Create Username")
+        new_pass = st.text_input(
+            "Create Password",
+            type="password"
+        )
+        confirm_pass = st.text_input(
+            "Confirm Password",
+            type="password"
+        )
+
+        if st.button("Register", use_container_width=True):
+
+            if new_pass != confirm_pass:
+                st.error("Passwords do not match.")
+
+            else:
+                success, message = register(new_user, new_pass)
+
+                if success:
+                    st.success(message)
+                    st.info("Now go to Login and sign in.")
+                else:
+                    st.error(message)
+
+    st.stop()
+
+# MAIN DASHBOARD
+st.sidebar.title("🧠 NEUROCAST AI")
+st.sidebar.success("Welcome, " + st.session_state.username)
+
+page = st.sidebar.radio(
+    "Navigation",
+    [
+        "Dashboard",
+        "Activity Tracking",
+        "Behaviour Analysis",
+        "Prediction History",
+        "Reports",
+        "AI Recommendations",
+        "My Profile"
+    ]
+)
+
+if st.sidebar.button("Logout"):
+    st.session_state.logged_in = False
+    st.session_state.username = ""
+    st.rerun()
+
+# LOAD CSV
 file = Path("results/activity_results.csv")
 
 if not file.exists():
     file = Path("activity_results.csv")
 
+st.title("🧠 NEUROCAST AI")
+st.caption("Predictive Human Behaviour Intelligence")
+
 if not file.exists():
-    st.error("Activity results CSV file not found.")
+    st.error("Activity results CSV not found.")
     st.stop()
 
 data = pd.read_csv(file)
@@ -52,47 +182,15 @@ activities = {
 data["Activity"] = data["Predicted Activity"].map(activities)
 data["Activity"] = data["Activity"].fillna("Unknown")
 
-# SIDEBAR
-st.sidebar.title("🧠 NEUROCAST AI")
-st.sidebar.caption("Behaviour Intelligence System")
-
-page = st.sidebar.radio(
-    "Navigation",
-    [
-        "Dashboard",
-        "Activity Tracking",
-        "Behaviour Analysis",
-        "Prediction History",
-        "Reports",
-        "AI Recommendations",
-        "About Project"
-    ]
-)
-
-st.sidebar.markdown("---")
-st.sidebar.success("System Status: Online")
-
-# HEADER
-st.title("🧠 NEUROCAST AI")
-st.caption("Predictive Human Behaviour Intelligence")
-st.markdown("---")
-
-# DASHBOARD
 if page == "Dashboard":
 
     st.header("Overview Dashboard")
 
-    total = len(data)
-    unique = data["Activity"].nunique()
-    common = data["Activity"].mode()[0]
-
     c1, c2, c3 = st.columns(3)
 
-    c1.metric("Total Predictions", total)
-    c2.metric("Activity Types", unique)
-    c3.metric("Most Common Activity", common)
-
-    st.markdown("---")
+    c1.metric("Total Predictions", len(data))
+    c2.metric("Activity Types", data["Activity"].nunique())
+    c3.metric("Most Common", data["Activity"].mode()[0])
 
     chart = data["Activity"].value_counts().reset_index()
     chart.columns = ["Activity", "Count"]
@@ -104,7 +202,7 @@ if page == "Dashboard":
             chart,
             names="Activity",
             values="Count",
-            hole=0.45,
+            hole=0.4,
             title="Activity Distribution"
         )
         st.plotly_chart(fig, use_container_width=True)
@@ -114,162 +212,74 @@ if page == "Dashboard":
             chart,
             x="Activity",
             y="Count",
-            title="Activity Comparison",
-            color="Activity"
+            title="Activity Comparison"
         )
         st.plotly_chart(fig, use_container_width=True)
 
-    st.subheader("Recent Predictions")
-    st.dataframe(data.tail(10), use_container_width=True)
-
-# ACTIVITY TRACKING
 elif page == "Activity Tracking":
 
     st.header("Activity Tracking")
-
-    st.write("Activity records generated by the prediction dataset.")
-
     st.dataframe(data, use_container_width=True)
 
-    chart = data["Activity"].value_counts().reset_index()
-    chart.columns = ["Activity", "Count"]
-
-    fig = px.bar(
-        chart,
-        x="Activity",
-        y="Count",
-        title="Tracked Activities"
-    )
-
-    st.plotly_chart(fig, use_container_width=True)
-
-# BEHAVIOUR ANALYSIS
 elif page == "Behaviour Analysis":
 
     st.header("Behaviour Analysis")
 
     counts = data["Activity"].value_counts()
 
-    st.subheader("Activity Pattern")
-
     for name, count in counts.items():
-        percentage = (count / len(data)) * 100
+        percentage = count / len(data)
+        st.write(f"{name}: {percentage:.1%}")
+        st.progress(float(percentage))
 
-        st.write(f"**{name}** — {percentage:.1f}%")
-        st.progress(float(percentage / 100))
-
-    st.markdown("---")
-
-    st.subheader("Analysis Summary")
-
-    st.write(
-        f"Most frequently predicted activity: **{counts.idxmax()}**"
-    )
-
-    st.write(
-        f"Number of different activity classes: **{len(counts)}**"
-    )
-
-    st.info(
-        "This analysis describes patterns in the available prediction records."
-    )
-
-# PREDICTION HISTORY
 elif page == "Prediction History":
 
     st.header("Prediction History")
-
-    st.dataframe(
-        data.iloc[::-1],
-        use_container_width=True
-    )
+    st.dataframe(data, use_container_width=True)
 
     st.download_button(
-        "Download Prediction History CSV",
-        data=data.to_csv(index=False).encode("utf-8"),
-        file_name="neurocast_prediction_history.csv",
-        mime="text/csv"
+        "Download CSV",
+        data.to_csv(index=False).encode("utf-8"),
+        "neurocast_history.csv",
+        "text/csv"
     )
 
-# REPORTS
 elif page == "Reports":
 
     st.header("Activity Reports")
-
-    report_type = st.selectbox(
-        "Select Report",
-        ["Complete Report", "Daily", "Weekly", "Monthly"]
+    st.dataframe(
+        data["Activity"].value_counts().rename("Count"),
+        use_container_width=True
     )
 
-    st.info(
-        "Daily, Weekly and Monthly filters require a date/time column "
-        "in the CSV. The current dataset may not contain one."
-    )
-
-    if report_type == "Complete Report":
-        st.dataframe(data, use_container_width=True)
-
-    else:
-        st.warning(
-            "Time-based report cannot be calculated until actual "
-            "prediction timestamps are available."
-        )
-
-# AI RECOMMENDATIONS
 elif page == "AI Recommendations":
 
     st.header("🤖 AI Recommendations")
 
     common = data["Activity"].mode()[0]
-
     st.metric("Most Common Activity", common)
 
     recommendations = {
-        "Walking": "Continue maintaining a varied daily activity routine.",
-        "Walking Upstairs": "Maintain a balanced mix of daily activities.",
-        "Walking Downstairs": "Review your activity patterns regularly.",
+        "Walking": "Maintain a varied daily activity routine.",
+        "Walking Upstairs": "Keep a balanced activity routine.",
+        "Walking Downstairs": "Review your activity patterns.",
         "Sitting": "Consider taking regular movement breaks.",
-        "Standing": "Maintain a balanced combination of activities.",
+        "Standing": "Maintain a balanced routine.",
         "Laying": "Maintain a consistent daily routine."
     }
 
-    st.success(recommendations.get(common, "Review your activity records."))
+    st.success(recommendations.get(common, "Review activity records."))
 
-    st.info(
-        "Recommendations are general activity insights, not medical advice."
-    )
+elif page == "My Profile":
 
-    st.subheader("Activity Distribution")
+    st.header("👤 My Profile")
 
-    st.bar_chart(data["Activity"].value_counts())
+    st.write("Username:", st.session_state.username)
+    st.write("Account Status: Active")
+    st.write("Project: NEUROCAST AI")
+    st.write("Role: User")
 
-# ABOUT
-elif page == "About Project":
+    st.info("Welcome to your NEUROCAST AI profile.")
 
-    st.header("About NEUROCAST AI")
-
-    st.write("""
-    NEUROCAST AI is a Predictive Human Behaviour Intelligence project.
-
-    It uses Machine Learning and Data Science to analyze human
-    activity patterns and classify activities based on sensor data.
-
-    Main Technologies:
-
-    - Python
-    - Machine Learning
-    - Pandas
-    - Plotly
-    - Streamlit
-    - UCI Human Activity Recognition Dataset
-
-    Main Modules:
-
-    - Activity Tracking
-    - Behaviour Analysis
-    - Behaviour Prediction
-    - AI Recommendations
-    - Data Visualization
-    """)
-
-    st.success("NEUROCAST AI System is Running Successfully!")
+st.markdown("---")
+st.caption("NEUROCAST AI | Predictive Human Behaviour Intelligence")
