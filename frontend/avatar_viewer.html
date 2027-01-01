@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>NEUROCAST AI - Virtual Humans</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    background: #071426;
+    color: white;
+    font-family: Arial, sans-serif;
+}
+
+h1 {
+    text-align: center;
+    color: #00e5ff;
+    padding: 15px;
+}
+
+.subtitle {
+    text-align: center;
+    color: #9bbbd4;
+}
+
+.avatars {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 25px;
+    padding: 20px;
+}
+
+.avatar-card {
+    width: 46%;
+    min-width: 290px;
+    background: #10243d;
+    border: 1px solid #00cfff;
+    border-radius: 18px;
+    overflow: hidden;
+    text-align: center;
+    padding-bottom: 15px;
+}
+
+.avatar-card h2 { color: #00e5ff; }
+
+.viewer {
+    width: 100%;
+    height: 560px;
+    background: #0a1a30;
+}
+
+.status {
+    color: #ffd166;
+    padding: 12px;
+}
+
+.controls, .voice-controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    padding: 12px;
+}
+
+button {
+    background: #123c5c;
+    color: white;
+    border: 1px solid #00d9ff;
+    padding: 10px 13px;
+    border-radius: 9px;
+    cursor: pointer;
+}
+
+button:hover { background: #007eaa; }
+
+button.active {
+    background: #00bcd4;
+    color: #001522;
+}
+
+.voice-controls input,
+.voice-controls select {
+    width: 90%;
+    max-width: 330px;
+    padding: 12px;
+    border-radius: 8px;
+    border: 1px solid #00d9ff;
+    background: #071426;
+    color: white;
+}
+
+.voice-controls button {
+    min-width: 100px;
+}
+
+.chat-result {
+    color: #c5e7ff;
+    padding: 12px;
+    min-height: 55px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    line-height: 1.6;
+}
+
+.footer {
+    text-align: center;
+    color: #7894b0;
+    padding: 25px;
+}
+
+@media(max-width: 650px) {
+    .avatar-card { width: 100%; }
+    .viewer { height: 480px; }
+}
+</style>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+
+<body>
+
+<h1>🧠 NEUROCAST AI</h1>
+<p class="subtitle">Predictive Human Behaviour Intelligence</p>
+
+<div class="avatars">
+
+<div class="avatar-card">
+    <h2>👨 NEURO</h2>
+    <p>Male Virtual Human Assistant</p>
+    <div class="viewer" id="neuro"></div>
+    <div class="status" id="neuro-status">Loading NEURO...</div>
+    <div class="controls" id="neuro-controls"></div>
+
+    <h3>🎙️ Talk with NEURO</h3>
+    <div class="voice-controls">
+        <select id="neuro-language">
+            <option value="hi-IN">Hindi</option>
+            <option value="en-IN">English</option>
+            <option value="gu-IN">Gujarati</option>
+        </select>
+
+        <input id="neuro-input" placeholder="Type your message...">
+
+        <button onclick="listenTo('neuro')">🎤 Speak</button>
+        <button onclick="sendMessage('neuro')">Send</button>
+        <button onclick="stopSpeaking('neuro')">Stop</button>
+    </div>
+    <div class="chat-result" id="neuro-chat">NEURO is ready.</div>
+</div>
+
+<div class="avatar-card">
+    <h2>👩 NOVA</h2>
+    <p>Female Virtual Human Assistant</p>
+    <div class="viewer" id="nova"></div>
+    <div class="status" id="nova-status">Loading NOVA...</div>
+    <div class="controls" id="nova-controls"></div>
+
+    <h3>🎙️ Talk with NOVA</h3>
+    <div class="voice-controls">
+        <select id="nova-language">
+            <option value="hi-IN">Hindi</option>
+            <option value="en-IN">English</option>
+            <option value="gu-IN">Gujarati</option>
+        </select>
+
+        <input id="nova-input" placeholder="Type your message...">
+
+        <button onclick="listenTo('nova')">🎤 Speak</button>
+        <button onclick="sendMessage('nova')">Send</button>
+        <button onclick="stopSpeaking('nova')">Stop</button>
+    </div>
+    <div class="chat-result" id="nova-chat">NOVA is ready.</div>
+</div>
+
+</div>
+
+<div class="footer">
+NEUROCAST AI | Virtual Human Assistant System
+</div>
+
+<script type="module">
+
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+const avatarActions = {};
+
+function createAvatar(containerId, statusId, controlsId, fileName) {
+
+    const container = document.getElementById(containerId);
+    const status = document.getElementById(statusId);
+    const controlsBox = document.getElementById(controlsId);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0a1a30);
+
+    const camera = new THREE.PerspectiveCamera(
+        35,
+        container.clientWidth / container.clientHeight,
+        0.01,
+        10000
+    );
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    container.appendChild(renderer.domElement);
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x334466, 2));
+
+    const light = new THREE.DirectionalLight(0xffffff, 2.5);
+    light.position.set(3, 6, 5);
+    scene.add(light);
+
+    const fill = new THREE.PointLight(0x00cfff, 1.5);
+    fill.position.set(-3, 2, 3);
+    scene.add(fill);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.enablePan = false;
+
+    const loader = new GLTFLoader();
+    const clock = new THREE.Clock();
+
+    let mixer = null;
+    let actions = {};
+    let activeAction = null;
+
+    function playAnimation(name) {
+        if (!actions[name]) return;
+
+        const next = actions[name];
+        if (activeAction === next) return;
+
+        next.reset();
+        next.setEffectiveTimeScale(1);
+        next.setEffectiveWeight(1);
+        next.fadeIn(0.3);
+        next.play();
+
+        if (activeAction) activeAction.fadeOut(0.3);
+        activeAction = next;
+
+        Array.from(controlsBox.children).forEach(button => {
+            button.classList.toggle(
+                "active",
+                button.dataset.animation === name
+            );
+        });
+    }
+
+    avatarActions[containerId] = playAnimation;
+
+    loader.load("./assets/" + fileName, function(gltf) {
+
+        const model = gltf.scene;
+        scene.add(model);
+
+        model.updateMatrixWorld(true);
+
+        const box = new THREE.Box3().setFromObject(model);
+        const center = box.getCenter(new THREE.Vector3());
+
+        model.position.sub(center);
+        model.updateMatrixWorld(true);
+
+        const newBox = new THREE.Box3().setFromObject(model);
+        const newSize = newBox.getSize(new THREE.Vector3());
+
+        model.scale.setScalar(3 / newSize.y);
+        model.updateMatrixWorld(true);
+
+        const finalBox = new THREE.Box3().setFromObject(model);
+        const finalSize = finalBox.getSize(new THREE.Vector3());
+        const finalCenter = finalBox.getCenter(new THREE.Vector3());
+
+        const fov = THREE.MathUtils.degToRad(camera.fov);
+        const distance = Math.max(
+            (finalSize.y / 2) / Math.tan(fov / 2),
+            (finalSize.x / 2) /
+            Math.tan(2 * Math.atan(Math.tan(fov / 2) * camera.aspect) / 2)
+        ) * 1.35;
+
+        camera.position.set(
+            finalCenter.x,
+            finalCenter.y,
+            finalCenter.z + distance
+        );
+
+        camera.lookAt(finalCenter);
+
+        controls.target.copy(finalCenter);
+        controls.minDistance = distance * 0.5;
+        controls.maxDistance = distance * 4;
+        controls.update();
+
+        mixer = new THREE.AnimationMixer(model);
+
+        gltf.animations.forEach(clip => {
+            actions[clip.name] = mixer.clipAction(clip);
+        });
+
+        const names = [
+            "Idle", "Walk", "Wave", "Talk", "Confident",
+            "Cheer", "Laugh", "Clap", "Think", "Shrug"
+        ];
+
+        names.forEach(name => {
+            if (!actions[name]) return;
+
+            const button = document.createElement("button");
+            button.textContent = name;
+            button.dataset.animation = name;
+
+            button.onclick = () => {
+                playAnimation(name);
+            };
+
+            controlsBox.appendChild(button);
+        });
+
+        if (actions["Idle"]) playAnimation("Idle");
+
+        status.textContent = "Full Body Loaded | 13 animations available";
+        status.style.color = "#00ffae";
+
+    }, undefined, function(error) {
+        console.error(error);
+        status.textContent = "Model loading failed. Check assets folder.";
+        status.style.color = "#ff7777";
+    });
+
+    function animate() {
+        requestAnimationFrame(animate);
+
+        const delta = clock.getDelta();
+        if (mixer) mixer.update(delta);
+
+        controls.update();
+        renderer.render(scene, camera);
+    }
+
+    animate();
+
+    window.addEventListener("resize", () => {
+        camera.aspect = container.clientWidth / container.clientHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(container.clientWidth, container.clientHeight);
+    });
+}
+
+createAvatar("neuro", "neuro-status", "neuro-controls", "neuro.glb");
+createAvatar("nova", "nova-status", "nova-controls", "nova.glb");
+
+// VOICE SYSTEM
+
+const recognizers = {};
+
+// Male and female voice name matching
+const maleVoiceNames = [
+    "hemant", "madhur", "ravi", "arjun",
+    "david", "mark", "guy", "james",
+    "daniel", "male"
+];
+
+const femaleVoiceNames = [
+    "kalpana", "swara", "zira", "heera",
+    "susan", "aria", "jenny", "samantha",
+    "hazel", "sonia", "female"
+];
+
+function getVoice(language, avatarId) {
+
+    const voices = window.speechSynthesis.getVoices();
+
+    const languageCode = language.slice(0, 2).toLowerCase();
+
+    const matching = voices.filter(v =>
+        v.lang.toLowerCase().startsWith(languageCode)
+    );
+
+    const preferredNames =
+        avatarId === "neuro" ? maleVoiceNames : femaleVoiceNames;
+
+    // First try to find the requested gender in the selected language.
+    const genderMatch = matching.find(voice => {
+        const name = voice.name.toLowerCase();
+
+        return preferredNames.some(keyword =>
+            name.includes(keyword)
+        );
+    });
+
+    if (genderMatch) {
+        return genderMatch;
+    }
+
+    // Try a matching gender voice in another language.
+    const globalGenderMatch = voices.find(voice => {
+        const name = voice.name.toLowerCase();
+
+        return preferredNames.some(keyword =>
+            name.includes(keyword)
+        );
+    });
+
+    if (globalGenderMatch) {
+        return globalGenderMatch;
+    }
+
+    // No gender-specific voice was found.
+    return matching[0] || voices[0] || null;
+}
+
+function speakAs(id, text) {
+
+    if (!("speechSynthesis" in window)) {
+        document.getElementById(id + "-chat").textContent =
+            "Speech output is not supported in this browser.";
+        return;
+    }
+
+    window.speechSynthesis.cancel();
+
+    const language = document.getElementById(id + "-language").value;
+    const utterance = new SpeechSynthesisUtterance(text);
+
+    utterance.lang = language;
+
+    // Different speaking styles for NEURO and NOVA.
+    if (id === "neuro") {
+        utterance.rate = 0.92;
+        utterance.pitch = 0.78;
+    } else {
+        utterance.rate = 0.96;
+        utterance.pitch = 1.12;
+    }
+
+    const voice = getVoice(language, id);
+
+    if (voice) {
+        utterance.voice = voice;
+
+        console.log(
+            id.toUpperCase() + " selected voice:",
+            voice.name,
+            voice.lang
+        );
+    } else {
+        document.getElementById(id + "-chat").textContent =
+            "No suitable speech voice is available on this device.";
+        return;
+    }
+
+    avatarActions[id]?.("Talk");
+
+    utterance.onend = () => {
+        avatarActions[id]?.("Idle");
+    };
+
+    utterance.onerror = (event) => {
+        console.error("Speech error:", event);
+        avatarActions[id]?.("Idle");
+    };
+
+    window.speechSynthesis.speak(utterance);
+}
+
+// Wait for browser voices to load.
+if ("speechSynthesis" in window) {
+    window.speechSynthesis.onvoiceschanged = () => {
+        console.log(
+            "Available voices:",
+            window.speechSynthesis.getVoices().map(v => v.name + " | " + v.lang)
+        );
+    };
+}
+
+window.stopSpeaking = function(id) {
+    window.speechSynthesis.cancel();
+    avatarActions[id]?.("Idle");
+};
+
+window.listenTo = function(id) {
+
+    const SpeechRecognition =
+        window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+        document.getElementById(id + "-chat").textContent =
+            "Speech recognition is not supported. Try Chrome.";
+        return;
+    }
+
+    if (recognizers[id]) {
+        recognizers[id].stop();
+    }
+
+    const language = document.getElementById(id + "-language").value;
+    const recognition = new SpeechRecognition();
+
+    recognition.lang = language;
+    recognition.continuous = false;
+    recognition.interimResults = false;
+
+    recognizers[id] = recognition;
+
+    document.getElementById(id + "-chat").textContent =
+        "Listening... Please speak.";
+
+    recognition.onresult = event => {
+        const heard = event.results[0][0].transcript;
+        document.getElementById(id + "-input").value = heard;
+        document.getElementById(id + "-chat").textContent =
+            "You said: " + heard;
+        sendMessage(id);
+    };
+
+    recognition.onerror = event => {
+        document.getElementById(id + "-chat").textContent =
+            "Microphone message: " + event.error;
+    };
+
+    recognition.onend = () => {
+        if (avatarActions[id]) avatarActions[id]("Idle");
+    };
+
+    recognition.start();
+};
+
+// QWEN AI CONNECTION
+
+window.sendMessage = async function(id) {
+
+    const input = document.getElementById(id + "-input");
+    const chat = document.getElementById(id + "-chat");
+
+    const message = input.value.trim();
+
+    if (!message) {
+        chat.textContent = "Please type or speak a message first.";
+        return;
+    }
+
+    chat.textContent = id.toUpperCase() + " is thinking...";
+    avatarActions[id]?.("Think");
+
+    try {
+
+        const response = await fetch(
+            "http://127.0.0.1:8001/chat",
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    avatar: id,
+                    message: message
+                })
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "AI connection failed");
+        }
+
+        const reply = data.reply;
+
+        chat.textContent =
+            "You: " + message + "\n" +
+            id.toUpperCase() + ": " + reply;
+
+        speakAs(id, reply);
+
+    } catch (error) {
+
+        console.error(error);
+
+        chat.textContent =
+            "AI connection error: " + error.message;
+
+        avatarActions[id]?.("Idle");
+    }
+};
+
+// ENTER KEY SUPPORT
+
+["neuro", "nova"].forEach(id => {
+
+    document.getElementById(id + "-input")
+        .addEventListener("keydown", event => {
+
+            if (event.key === "Enter") {
+                sendMessage(id);
+            }
+
+        });
+
+});
+
+</script>
+</body>
+</html>
